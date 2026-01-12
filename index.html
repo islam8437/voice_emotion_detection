@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>VoxMood — Fichier → Résultat (UI statique)</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0b0f17; --card:#101826cc; --muted:#9aa3af; --text:#e5e7eb;
+    --accent:#60a5fa; --ring:#1f2937; --chip:#162133;
+  }
+  *{box-sizing:border-box} html,body{height:100%}
+  body{
+    margin:0; font-family:Inter,system-ui,Segoe UI,Roboto,Arial,sans-serif; color:var(--text);
+    background:
+      radial-gradient(1200px 1200px at 10% 10%, #122138 0%, transparent 55%),
+      radial-gradient(900px 900px at 90% 20%, #1a2335 0%, transparent 60%),
+      radial-gradient(900px 900px at 50% 100%, #0f1627 0%, transparent 60%),
+      var(--bg);
+  }
+  header{
+    display:flex; justify-content:space-between; align-items:center; gap:12px;
+    padding:16px 20px; border-bottom:1px solid #1f2a3b;
+    background:linear-gradient(180deg, rgba(16,24,38,.9), rgba(16,24,38,.4) 80%, transparent);
+    backdrop-filter: blur(8px); position:sticky; top:0; z-index:5;
+  }
+  .brand{display:flex; gap:10px; align-items:center; font-weight:800}
+  .logo{width:32px; height:32px; border-radius:10px; background:linear-gradient(135deg,#60a5fa,#34d399)}
+  .hint{color:var(--muted); font-size:.92rem}
+  main{max-width:1100px; margin:26px auto; padding:0 16px; display:grid; gap:18px; grid-template-columns:1.1fr .9fr}
+  .card{background:var(--card); border:1px solid #1c2636; border-radius:16px; padding:16px; box-shadow:0 12px 40px rgba(0,0,0,.35)}
+  .card h3{margin:0 0 10px 0; font-size:1rem}
+  .uploader{border:1px dashed #2a3954; background:#0e1627; border-radius:14px; padding:12px; text-align:center}
+  .uploader input{width:100%}
+  .row{display:flex; gap:10px; align-items:center; flex-wrap:wrap}
+  .ghost{background:#0f172a; border:1px solid #263246; color:#c9d2df; padding:8px 12px; border-radius:10px; cursor:pointer}
+  .solid{background:linear-gradient(135deg,#2563eb,#22c55e); border:none; color:white; padding:10px 14px; border-radius:10px; cursor:pointer}
+  .grid-2{display:grid; grid-template-columns:1fr 1fr; gap:14px}
+  canvas{width:100%; background:#0b1220; border:1px solid #1b2638; border-radius:12px}
+  #wave{height:140px}
+  audio{width:100%}
+  /* Résultats */
+  .current{display:flex; gap:10px; align-items:center; padding:10px 12px; border-radius:12px; background:#0f172a; border:1px solid #1f2a3b; font-weight:700}
+  .bars{display:flex; flex-direction:column; gap:8px; margin-top:12px}
+  .bar{display:grid; grid-template-columns:130px 1fr 48px; gap:10px; align-items:center}
+  .track{height:12px; border-radius:999px; background:#0b1220; border:1px solid #1b2638; overflow:hidden}
+  .fill{height:100%; width:0%; background:linear-gradient(90deg,#3b82f6,#22c55e)}
+  .pct{font-variant-numeric:tabular-nums; color:var(--muted)}
+  .chips{display:flex; flex-wrap:wrap; gap:8px; margin-top:12px}
+  .chip{background:var(--chip); border:1px solid #20304a; color:#aab3bf; padding:6px 10px; border-radius:999px; font-size:.85rem}
+  @media (max-width: 980px){ main{grid-template-columns:1fr} }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><div class="logo"></div><span>VoxMood — Fichier → Résultat</span></div>
+  <div id="statusLabel" class="hint">Backend: en attente</div>
+</header>
+
+<main>
+  <!-- Colonne gauche : Entrées + aperçu -->
+  <section class="card">
+    <h3>1) Charger un enregistrement audio</h3>
+    <div class="uploader">
+      <input id="fileInput" type="file" accept="audio/*" />
+      <div class="row" style="margin-top:10px">
+        <button id="clearBtn" class="ghost">Réinitialiser</button>
+        <!--
+          Bouton prévu pour lancer l'envoi vers TON backend.
+          Branche simplement un fetch() dans le listener si tu veux.
+        -->
+        <button id="sendBtn" class="solid" disabled>Envoyer au backend</button>
+        <span id="fileInfo" class="hint"></span>
+      </div>
+    </div>
+
+    <div class="grid-2" style="margin-top:14px">
+      <div>
+        <div class="hint">Lecteur</div>
+        <audio id="player" controls preload="none"></audio>
+      </div>
+      <div>
+        <div class="hint">Waveform</div>
+        <canvas id="wave"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- Colonne droite : Résultats -->
+  <section class="card">
+    <h3>Résultat (affiché par le backend)</h3>
+    <div id="current" class="current">😐 En attente <span style="color:#9aa3af;font-weight:600;">— 0%</span></div>
+    <div id="bars" class="bars"></div>
+    <div id="chips" class="chips"></div>
+
+    <details style="margin-top:10px">
+      <summary>Notes d’intégration</summary>
+      <div class="hint" style="margin-top:8px">
+        • Cette page n’effectue AUCUNE prédiction. <br>
+        • Après inférence côté Python, appelle simplement <code>setResults(labels, probs)</code> (probs en [0..1]).<br>
+        • Tu peux aussi renseigner des métadonnées via <code>setChips([...])</code> (ex: durée, SR, etc.).<br>
+        • Le bouton « Envoyer au backend » est là pour déclencher ton upload (à brancher).
+      </div>
+    </details>
+  </section>
+</main>
+
+<script>
+/* ======== UI minimale (sans prédiction) ======== */
+const fileInput = document.getElementById('fileInput');
+const player    = document.getElementById('player');
+const wave      = document.getElementById('wave');
+const waveCtx   = wave.getContext('2d');
+const fileInfo  = document.getElementById('fileInfo');
+const sendBtn   = document.getElementById('sendBtn');
+const clearBtn  = document.getElementById('clearBtn');
+const statusLbl = document.getElementById('statusLabel');
+
+const currentEl = document.getElementById('current');
+const barsEl    = document.getElementById('bars');
+const chipsEl   = document.getElementById('chips');
+
+// Labels par défaut (adapte à tes classes)
+let emotionLabels = ["Neutre","Joie","Tristesse","Colère","Peur","Surprise","Dégoût","Calme"];
+
+/* ======== Helpers affichage résultats ======== */
+function initBars(n){
+  barsEl.innerHTML = '';
+  for(let i=0;i<n;i++){
+    const row = document.createElement('div'); row.className='bar';
+    const name = document.createElement('div'); name.textContent = emotionLabels[i] || `Classe ${i}`;
+    const track = document.createElement('div'); track.className='track';
+    const fill = document.createElement('div'); fill.className='fill';
+    const pct  = document.createElement('div'); pct.className='pct'; pct.textContent='0%';
+    track.appendChild(fill);
+    row.appendChild(name); row.appendChild(track); row.appendChild(pct);
+    barsEl.appendChild(row);
+  }
+}
+function updateBars(probs){
+  const rows = barsEl.querySelectorAll('.bar');
+  probs.forEach((p,i)=>{
+    const row = rows[i]; if(!row) return;
+    row.querySelector('.fill').style.width = Math.round(p*100)+'%';
+    row.querySelector('.pct').textContent = Math.round(p*100)+'%';
+  });
+}
+function setCurrent(probs){
+  const idx = probs.indexOf(Math.max(...probs));
+  const emojis = ["😐","😊","😢","😡","😨","😲","🤢","😌"];
+  const emoji = emojis[idx] || "🎯";
+  currentEl.innerHTML = `${emoji} ${emotionLabels[idx] || ('Classe '+idx)} <span style="color:#9aa3af;font-weight:600;">— ${Math.round(probs[idx]*100)}%</span>`;
+}
+function setChips(items){
+  chipsEl.innerHTML = '';
+  items.forEach(t=>{
+    const c = document.createElement('div');
+    c.className = 'chip'; c.textContent = t; chipsEl.appendChild(c);
+  });
+}
+// Expose pour ton backend (via preload script, injection, ou callback fetch)
+window.setResults = function(labels, probs){
+  if(Array.isArray(labels) && labels.length===probs.length){
+    emotionLabels = labels.slice();
+  }else{
+    // si pas de labels fournis, garder l’existant / ajuster taille
+    if(probs.length !== emotionLabels.length){
+      emotionLabels = Array.from({length:probs.length}, (_,i)=>`Classe ${i}`);
+    }
+  }
+  initBars(emotionLabels.length);
+  updateBars(probs);
+  setCurrent(probs);
+};
+
+/* ======== Aperçu audio (lecture + waveform statique) ======== */
+function resizeCanvas(canvas){
+  const ratio = window.devicePixelRatio || 1;
+  const w = Math.max(1, Math.floor(canvas.clientWidth * ratio));
+  const h = Math.max(1, Math.floor(canvas.clientHeight * ratio));
+  if(canvas.width!==w || canvas.height!==h){ canvas.width=w; canvas.height=h; }
+}
+async function drawWaveformFromFile(file){
+  // Décodage client léger pour dessiner l'onde (pas de features, pas de prédiction)
+  try{
+    const arrayBuf = await file.arrayBuffer();
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const buf = await ctx.decodeAudioData(arrayBuf);
+    const data = buf.getChannelData(0);
+    await ctx.close();
+
+    resizeCanvas(wave);
+    const {width, height} = wave;
+    waveCtx.clearRect(0,0,width,height);
+    waveCtx.lineWidth = 2; waveCtx.strokeStyle = '#8ab4ff';
+    waveCtx.beginPath();
+
+    const step = Math.ceil(data.length / width);
+    let x=0;
+    for(let i=0;i<width;i++){
+      const start = i*step; let min=1, max=-1;
+      for(let j=0;j<step && start+j<data.length;j++){
+        const v = data[start+j];
+        if(v<min) min=v; if(v>max) max=v;
+      }
+      const y1 = (1 - (min+1)/2)*height, y2 = (1 - (max+1)/2)*height;
+      waveCtx.moveTo(x, y1); waveCtx.lineTo(x, y2);
+      x += 1;
+    }
+    waveCtx.stroke();
+  }catch(e){
+    // Si décodage bloqué par navigateur, on ne dessine pas (ce n'est pas bloquant)
+    waveCtx.clearRect(0,0,wave.width,wave.height);
+  }
+}
+
+/* ======== Upload & intégration backend (à brancher) ======== */
+fileInput.addEventListener('change', async (e)=>{
+  const file = e.target.files?.[0];
+  if(!file) return;
+  const url = URL.createObjectURL(file);
+  player.src = url;
+  player.load();
+  sendBtn.disabled = false;
+  fileInfo.textContent = ` ${file.name} — ${(file.size/1024/1024).toFixed(2)} Mo`;
+  drawWaveformFromFile(file);
+});
+
+clearBtn.addEventListener('click', ()=>{
+  player.pause(); player.currentTime = 0; player.removeAttribute('src'); player.load();
+  fileInput.value = '';
+  sendBtn.disabled = true;
+  fileInfo.textContent = '';
+  currentEl.innerHTML = `😐 En attente <span style="color:#9aa3af;font-weight:600;">— 0%</span>`;
+  initBars(emotionLabels.length);
+  chipsEl.innerHTML = '';
+  statusLbl.textContent = 'Backend: en attente';
+});
+
+/*
+  👉 Branche ici ta logique d’envoi vers ton API Python (Flask/FastAPI/Django…).
+  Exemple (à adapter) :
+
+  sendBtn.addEventListener('click', async ()=>{
+    const f = fileInput.files?.[0]; if(!f) return;
+    statusLbl.textContent = 'Backend: envoi…';
+    const form = new FormData();
+    form.append('file', f);
+
+    const res = await fetch('/predict', { method:'POST', body:form });
+    const data = await res.json();
+    // Attendu: { labels: [...], probs: [...] , meta: {duration:..., sr:...} }
+    window.setResults(data.labels, data.probs);
+    setChips([
+      data.meta?.duration ? `Durée: ${data.meta.duration}s` : null,
+      data.meta?.sr ? `SR: ${data.meta.sr} Hz` : null
+    ].filter(Boolean));
+    statusLbl.textContent = 'Backend: résultat reçu';
+  });
+*/
+
+(function init(){
+  initBars(emotionLabels.length);
+  const ro = new ResizeObserver(()=> resizeCanvas(wave));
+  ro.observe(document.body);
+})();
+</script>
+</body>
+</html>
